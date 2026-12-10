@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Three.js r128 - Mundo Cubos</title>
+<link rel="stylesheet" href="comun.css">
+</head><body>
+<canvas id="lienzo"></canvas>
+<script src="datos-clips.js"></script>
+<script src="comun.js"></script>
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+var P = params();
+var estado = 'quieto', reloj = 0, pausado = false;
+var huesos = {}, reajustes = {}, escalas = {}, reposoMundo = {}, esqueletoRaiz = null;
+var huesoHips = null, offsetSuelo = 0, cuadros = 0, escena3 = null, camara3 = null, render3 = null, raizPersonaje = null;
+
+function iniciar() {
+  var lienzo = document.getElementById('lienzo');
+  var render = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, preserveDrawingBuffer: true });
+  render.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  render.setSize(window.innerWidth, window.innerHeight, false);
+  render.outputEncoding = THREE.sRGBEncoding;
+  render3 = render;
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070a10);
+  escena3 = scene;
+
+  var cam = new THREE.PerspectiveCamera(41.3, window.innerWidth / window.innerHeight, 0.1, 100);
+  cam.position.set(1.25, 1.45, 4.6);
+  cam.lookAt(0, 0.62, 0);
+  camara3 = cam;
+
+  scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x1a2233, 0.55));
+  var dir = new THREE.DirectionalLight(0xffffff, 0.9);
+  dir.position.set(3, 6, -4);
+  scene.add(dir);
+  var relleno = new THREE.DirectionalLight(0x88aaff, 0.35);
+  relleno.position.set(-4, 3, 3);
+  scene.add(relleno);
+
+  var suelo = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0x121a26, roughness: 1, metalness: 0 }));
+  suelo.rotation.x = -Math.PI / 2;
+  scene.add(suelo);
+  var rejilla = new THREE.GridHelper(12, 12, 0x2c3a50, 0x223044);
+  rejilla.position.y = 0.002;
+  scene.add(rejilla);
+
+  cargando('Cargando personaje y clips...');
+  var cargador = new THREE.GLTFLoader();
+  cargador.load(DEMO.GLB, function (gltf) {
+    var raiz = gltf.scene;
+    raizPersonaje = raiz;
+    scene.add(raiz);
+    raiz.traverse(function (o) {
+      if (o.isBone) huesos[o.name] = o;
+      if (o.isSkinnedMesh) o.frustumCulled = false;
+    });
+    huesoHips = huesos.Hips;
+
+    var info = {};
+    Object.keys(huesos).forEach(function (n) {
+      var b = huesos[n];
+      info[n] = { padre: b.parent && b.parent.isBone ? b.parent.name : null, quat: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w] };
+    });
+    reposoMundo = reposoDesdeHuesos(info);
+
+    var caderaReposo = 0;
+    huesoHips.getWorldPosition(new THREE.Vector3()).y;
+    var v = new THREE.Vector3();
+    huesoHips.getWorldPosition(v);
+    caderaReposo = v.y;
+
+    DEMO.ORDEN.forEach(function (n) {
+      reajustes[n] = new Reajuste(CLIPS[n]);
+      escalas[n] = caderaReposo / CLIPS[n].joints[0].p[0][1];
+    });
+
+    var q0 = CLIPS.quieto.joints[0].r[0];
+    var vx = 2 * (q0[0] * q0[2] + q0[3] * q0[1]);
+    var vz = 1 - 2 * (q0[0] * q0[0] + q0[1] * q0[1]);
+    raiz.rotation.y = Math.atan2(vx, vz) + Math.PI;
+
+    if (P.estado) { estado = P.estado; reloj = P.t; }
+    aplicar(estado, reloj);
+
+    var hud = new HUD(DEMO.ORDEN, function (n) { estado = n; reloj = 0; aplicar(estado, reloj); });
+    hud.motor('Three.js r128');
+    if (P.estado) hud.poner(P.estado);
+
+    cargando('');
+    window.LISTO = true;
+
+    var reloj3 = new THREE.Clock();
+    function bucle() {
+      requestAnimationFrame(bucle);
+      var dt = reloj3.getDelta();
+      if (!pausado && !P.estado) { reloj += dt; }
+      aplicar(estado, reloj);
+      huesoHips.position.y += offsetSuelo;
+      raiz.updateMatrixWorld(true);
+      if (cuadros > 1) {
+        var min = Infinity, v2 = new THREE.Vector3();
+        for (var n in huesos) {
+          var r = RADIOS[n];
+          if (r === undefined) continue;
+          huesos[n].getWorldPosition(v2);
+          if (v2.y - r < min) min = v2.y - r;
+        }
+        if (isFinite(min)) offsetSuelo += -min + 0.004;
+      }
+      cuadros++;
+      render.render(scene, cam);
+    }
+    bucle();
+    if (P.pausa) setTimeout(function () { pausado = true; }, 1000);
+
+    setTimeout(function () {
+      var caja = new THREE.Box3().setFromObject(raiz);
+      window.INFO2 = { estado: estado, frame: Math.round(reloj * CLIPS[estado].fps), hips: [huesoHips.getWorldPosition(new THREE.Vector3()).y], offsetSuelo: offsetSuelo, caja: [caja.min.y, caja.max.y] };
+    }, 800);
+  }, undefined, function (err) {
+    cargando('Error: ' + (err && err.message ? err.message : err));
+    window.ERROR = String(err && err.message ? err.message : err);
+  });
+
+  window.addEventListener('resize', function () {
+    render.setSize(window.innerWidth, window.innerHeight, false);
+    cam.aspect = window.innerWidth / window.innerHeight;
+    cam.updateProjectionMatrix();
+  });
+}
+
+function aplicar(nombre, t) {
+  var r = reajustes[nombre];
+  if (!r) return;
+  var m = r.locales(t, reposoMundo);
+  for (var n in m.locales) {
+    var b = huesos[n];
+    if (!b) continue;
+    var q = m.locales[n];
+    b.quaternion.set(q[0], q[1], q[2], q[3]);
+  }
+  var hy = (m.hips ? m.hips[1] : r.hips0[1]) * escalas[nombre];
+  huesoHips.position.set(0, hy, 0);
+}
+
+iniciar();
+</script>
+</body></html>
