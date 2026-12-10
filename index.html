@@ -31,9 +31,15 @@ code{background:#16202f;padding:1px 5px;border-radius:5px;font-size:12px}
 <h2>Qué resolvió cada motor</h2>
 <table>
 <tr><th>Motor</th><th>Reajuste de los clips</th><th>Saltar / aire</th><th>Altura de cadera</th><th>Peso (gz)</th></tr>
-<tr><td>Three.js r128</td><td class="num">no trae: escrito a mano</td><td class="num">no trae</td><td class="num">a mano</td><td class="num" id="w3">—</td></tr>
-<tr><td>Babylon.js 9.39</td><td class="num">trae (falló aquí)</td><td class="num">no trae</td><td class="num">trae (falló aquí)</td><td class="num" id="wb">—</td></tr>
-<tr><td>PlayCanvas 2.7.4</td><td class="num">no trae: escrito a mano</td><td class="num">trae grafo de estados</td><td class="num">a mano</td><td class="num" id="wp">—</td></tr>
+<tr><td>Three.js r128</td><td class="num">no trae: escrito a mano</td><td class="num">no trae</td><td class="num">a mano</td><td class="num">146 KB</td></tr>
+<tr><td>Babylon.js 9.39</td><td class="num">trae (falló aquí)</td><td class="num">no trae</td><td class="num">trae (falló aquí)</td><td class="num">1.93 MB</td></tr>
+<tr><td>PlayCanvas 2.7.4</td><td class="num">no trae: escrito a mano</td><td class="num">trae grafo de estados</td><td class="num">a mano</td><td class="num">560 KB</td></tr>
 </table>
+<h2>Veredicto</h2>
+<p class="sub">Ningún motor arregla esto solo. El reajuste de una captura de otro cuerpo al nuestro hay que escribirlo igual: son unas 40 líneas que comparan la pose de reposo de cada hueso con la del personaje. El mismo módulo funciona en los tres, y es el que está corriendo en las tres páginas.</p>
+<p class="sub">Babylon es el único que trae reajuste propio, y aquí no bastó: con los mismos clips y el mismo personaje dejó los brazos levantados y el cuerpo separado del suelo (se ve en <a href="retarget-lib.html?estado=quieto&t=1.2">la prueba aislada</a>). Su corrección de altura de cadera tampoco acertó con el clip de acostado. Lo que sí aporta es el resto del motor: estados, física, herramientas.</p>
+<p class="sub">PlayCanvas tampoco trae reajuste, pero su grafo de estados de animación es lo que un juego necesita para saltar, caer y agacharse sin escribir la máquina de estados.</p>
+<p class="sub">Peso para el teléfono: Babylon pesa trece veces más que el Three que ya usamos. Con datos móviles eso se siente al abrir.</p>
+<p class="sub"><b>Recomendación:</b> quedarse en Three.js y llevar allí el módulo de reajuste y la altura de cadera, que ya están probados. Cambiar de motor no ahorra el trabajo que duele; solo añade peso y una migración de los trece mundos.</p>
 <p class="nota">Los clips: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), convertidos de BVH. El personaje: jugador.glb del propio juego.</p>
 </main></body></html>
