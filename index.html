@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motores 3D - Mundo Cubos</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#070a10;color:#e8eef7;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:760px;margin:0 auto;padding:22px 16px 48px}
+h1{font-size:20px;margin:0 0 6px}
+p.sub{margin:0 0 20px;color:#9fb0c8;font-size:13px}
+a.card{display:block;text-decoration:none;color:inherit;background:#101827;border:1px solid #1f2b3d;border-radius:14px;padding:14px 16px;margin-bottom:10px}
+a.card b{font-size:15px}
+a.card span{display:block;color:#9fb0c8;font-size:12.5px;margin-top:4px}
+a.card em{color:#7fd1ff;font-style:normal;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:18px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #1f2b3d;vertical-align:top}
+th{color:#9fb0c8;font-weight:600}
+td.num{white-space:nowrap;color:#ffd479}
+h2{font-size:15px;margin:26px 0 6px}
+.nota{color:#9fb0c8;font-size:12px;margin-top:18px}
+code{background:#16202f;padding:1px 5px;border-radius:5px;font-size:12px}
+</style></head><body><main>
+<h1>Tres motores, el mismo personaje</h1>
+<p class="sub">Prueba aislada para Mundo Cubos: avatar del juego, clips de captura de movimiento real, cinco estados y control táctil en vertical. Nada de esto toca los trece mundos.</p>
+<a class="card" href="three.html"><b>Three.js r128</b><span>El motor que usa el juego hoy. 1.1 MB de librería.</span><em>Abrir</em></a>
+<a class="card" href="babylon.html"><b>Babylon.js 9.39</b><span>Motor completo con reajuste de animaciones propio. 9.1 MB de librería.</span><em>Abrir</em></a>
+<a class="card" href="playcanvas.html"><b>PlayCanvas 2.7.4</b><span>Motor web con editor y estados de animación. 2.9 MB de librería.</span><em>Abrir</em></a>
+<p class="nota">Cada página: joystick a la izquierda, botones de estado a la derecha. Se puede fijar un estado por URL: <code>?estado=agachado&amp;t=1.2&amp;pausa=1</code>.</p>
+<h2>Qué resolvió cada motor</h2>
+<table>
+<tr><th>Motor</th><th>Reajuste de los clips</th><th>Saltar / aire</th><th>Altura de cadera</th><th>Peso (gz)</th></tr>
+<tr><td>Three.js r128</td><td class="num">no trae: escrito a mano</td><td class="num">no trae</td><td class="num">a mano</td><td class="num" id="w3">—</td></tr>
+<tr><td>Babylon.js 9.39</td><td class="num">trae (falló aquí)</td><td class="num">no trae</td><td class="num">trae (falló aquí)</td><td class="num" id="wb">—</td></tr>
+<tr><td>PlayCanvas 2.7.4</td><td class="num">no trae: escrito a mano</td><td class="num">trae grafo de estados</td><td class="num">a mano</td><td class="num" id="wp">—</td></tr>
+</table>
+<p class="nota">Los clips: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), convertidos de BVH. El personaje: jugador.glb del propio juego.</p>
+</main></body></html>
