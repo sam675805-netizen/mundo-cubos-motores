@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Babylon.js - Mundo Cubos</title>
+<link rel="stylesheet" href="comun.css">
+</head><body>
+<canvas id="lienzo"></canvas>
+<script src="datos-clips.js"></script>
+<script src="comun.js"></script>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+<script>
+var P = params();
+var BASE = DEMO.GLB.substring(0, DEMO.GLB.lastIndexOf('/') + 1);
+var NOMBRE = DEMO.GLB.substring(DEMO.GLB.lastIndexOf('/') + 1);
+var motor = null, hud = null, grupos = {}, avatar = null, reloj = 0, estado = 'quieto', pausado = false;
+var camara = null;
+
+function escena() {
+  var canvas = document.getElementById('lienzo');
+  var engine = new BABYLON.Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true, antialias: true });
+  var scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0.027, 0.039, 0.063, 1);
+  scene.ambientColor = new BABYLON.Color3(0.2, 0.22, 0.3);
+
+  var dist = parseFloat(P.cam || '4.6');
+  var cam = new BABYLON.FreeCamera('cam', new BABYLON.Vector3(1.25, 1.45, dist), scene);
+  cam.setTarget(new BABYLON.Vector3(0, 0.62, 0));
+  cam.fov = 0.72;
+  cam.minZ = 0.1;
+  camara = cam;
+
+  var hemi = new BABYLON.HemisphericLight('hemi', new BABYLON.Vector3(0.2, 1, 0.1), scene);
+  hemi.intensity = 0.75;
+  hemi.groundColor = new BABYLON.Color3(0.09, 0.1, 0.14);
+  var dir = new BABYLON.DirectionalLight('dir', new BABYLON.Vector3(-0.5, -1, 0.6), scene);
+  dir.intensity = 1.15;
+  dir.position = new BABYLON.Vector3(3, 6, -4);
+
+  var suelo = BABYLON.MeshBuilder.CreateGround('suelo', { width: 14, height: 14 }, scene);
+  var mat = new BABYLON.StandardMaterial('matSuelo', scene);
+  mat.diffuseColor = new BABYLON.Color3(0.1, 0.13, 0.18);
+  mat.specularColor = new BABYLON.Color3(0, 0, 0);
+  suelo.material = mat;
+  suelo.receiveShadows = true;
+
+  var lineas = [];
+  for (var i = -6; i <= 6; i++) {
+    lineas.push([new BABYLON.Vector3(i, 0.002, -6), new BABYLON.Vector3(i, 0.002, 6)]);
+    lineas.push([new BABYLON.Vector3(-6, 0.002, i), new BABYLON.Vector3(6, 0.002, i)]);
+  }
+  var rejilla = BABYLON.MeshBuilder.CreateLineSystem('rejilla', { lines: lineas }, scene);
+  rejilla.color = new BABYLON.Color3(0.22, 0.3, 0.42);
+  rejilla.isPickable = false;
+
+  var sombra = new BABYLON.ShadowGenerator(1024, dir);
+  sombra.useBlurExponentialShadowMap = true;
+  sombra.blurKernel = 24;
+  return { engine: engine, scene: scene, sombra: sombra };
+}
+
+function rigFuente(clip, scene, escala) {
+  var nodos = {};
+  clip.joints.forEach(function (j) {
+    var t = new BABYLON.TransformNode(j.n, scene);
+    t.rotationQuaternion = BABYLON.Quaternion.Identity();
+    t.position = new BABYLON.Vector3(j.o[0] * escala, j.o[1] * escala, j.o[2] * escala);
+    nodos[j.n] = t;
+  });
+  clip.joints.forEach(function (j) { if (j.pa && nodos[j.pa]) nodos[j.n].parent = nodos[j.pa]; });
+  return nodos;
+}
+
+function grupoFuente(clip, nodos, escala) {
+  var g = new BABYLON.AnimationGroup('fuente_' + clip.nombre);
+  clip.joints.forEach(function (j) {
+    var claves = j.r.map(function (q, i) { return { frame: i, value: new BABYLON.Quaternion(q[0], q[1], q[2], q[3]) }; });
+    var a = new BABYLON.Animation('r_' + j.n, 'rotationQuaternion', clip.fps, BABYLON.Animation.ANIMATIONTYPE_QUATERNION, BABYLON.Animation.ANIMATIONLOOPMODE_CYCLE);
+    a.setKeys(claves);
+    g.addTargetedAnimation(a, nodos[j.n]);
+    if (j.p) {
+      var p0 = j.p[0];
+      var pc = j.p.map(function (p, i) { return { frame: i, value: new BABYLON.Vector3(0, p[1] * escala, 0) }; });
+      var ap = new BABYLON.Animation('p_' + j.n, 'position', clip.fps, BABYLON.Animation.ANIMATIONTYPE_VECTOR3, BABYLON.Animation.ANIMATIONLOOPMODE_CYCLE);
+      ap.setKeys(pc);
+      g.addTargetedAnimation(ap, nodos[j.n]);
+    }
+  });
+  return g;
+}
+
+async function iniciar() {
+  var e = escena();
+  window.__engine = e.engine; window.__scene = e.scene;
+  cargando('Cargando personaje y clips...');
+  var res = await BABYLON.SceneLoader.ImportMeshAsync('', BASE, NOMBRE, e.scene);
+  var raiz = res.meshes[0];
+  res.meshes.forEach(function (m) { if (m.getTotalVertices && m.getTotalVertices() > 0) e.sombra.addShadowCaster(m); });
+
+  var esqueleto = res.skeletons[0];
+  var huesos = {}, padreDe = {}, reposoLocal = {};
+  esqueleto.bones.forEach(function (b) {
+    huesos[b.name] = b;
+    padreDe[b.name] = b.getParent() ? b.getParent().name : null;
+    reposoLocal[b.name] = b.getRotationQuaternion().clone();
+  });
+  // reposo en el mundo a partir del reposo local del personaje
+  var reposoMundo = {};
+  var info = {};
+  Object.keys(huesos).forEach(function (n) {
+    info[n] = { padre: padreDe[n], quat: [reposoLocal[n].x, reposoLocal[n].y, reposoLocal[n].z, reposoLocal[n].w] };
+  });
+  reposoMundo = reposoDesdeHuesos(info);
+
+  var caderaReposo = huesos.Hips.getAbsolutePosition().y;
+  var reajustes = {}, escalas = {};
+  DEMO.ORDEN.forEach(function (n) {
+    reajustes[n] = new Reajuste(CLIPS[n]);
+    escalas[n] = caderaReposo / CLIPS[n].joints[0].p[0][1];
+  });
+
+  // orientacion: cada clip viene con el rumbo del actor que lo grabo
+  var q0 = CLIPS.quieto.joints[0].r[0];
+  var vx = 2 * (q0[0] * q0[2] + q0[3] * q0[1]);
+  var vz = 1 - 2 * (q0[0] * q0[0] + q0[1] * q0[1]);
+  raiz.rotation.y = -Math.atan2(vx, vz) + Math.PI;
+
+  function aplicar(nombre, t) {
+    var r = reajustes[nombre];
+    var m = r.locales(t, reposoMundo);
+    for (var n in m.locales) {
+      var b = huesos[n];
+      if (!b) continue;
+      var q = m.locales[n];
+      var t = b.getTransformNode ? b.getTransformNode() : null;
+      var obj = t || b;
+      if (obj.rotationQuaternion) obj.rotationQuaternion.set(q[0], q[1], q[2], q[3]);
+      else obj.rotationQuaternion = new BABYLON.Quaternion(q[0], q[1], q[2], q[3]);
+    }
+    var hy = (m.hips ? m.hips[1] : r.hips0[1]) * escalas[nombre];
+    var nodoHips = huesos.Hips.getTransformNode ? huesos.Hips.getTransformNode() : huesos.Hips;
+    nodoHips.position.x = 0;
+    nodoHips.position.z = 0;
+    nodoHips.position.y = hy;
+  }
+
+  motor = {
+    poner: function (n) { estado = n; },
+    ir: function (t) { aplicar(estado, t); },
+    raiz: raiz
+  };
+
+  hud = new HUD(['quieto', 'caminar', 'correr', 'saltar', 'agachado', 'acostado'], function (n) {
+    motor.poner(n); reloj = 0;
+  });
+  hud.motor('Babylon.js 9.39');
+
+  if (P.estado) { motor.poner(P.estado); hud.poner(P.estado); reloj = P.t; }
+  aplicar(estado, reloj);
+
+  var huesoHips = huesos.Hips;
+  var offsetSuelo = 0, cuadros = 0;
+  function medirMin() {
+    var puntos = esqueleto.bones.map(function (b) { var t = b.getTransformNode ? b.getTransformNode() : b; return { n: b.name, y: t.getAbsolutePosition().y }; });
+    return alturaSuelo(puntos);
+  }
+
+  setTimeout(function () {
+    try {
+      var caja = raiz.getHierarchyBoundingVectors(true);
+      window.INFO2 = {
+        estado: estado, frame: Math.round(reloj * CLIPS[estado].fps),
+        hips: [huesoHips.getAbsolutePosition().x, huesoHips.getAbsolutePosition().y, huesoHips.getAbsolutePosition().z],
+        caja: { min: [caja.min.y], max: [caja.max.y] }, offsetSuelo: offsetSuelo,
+        dbg: (function () { var r = reajustes[estado]; var m = r.locales(reloj, reposoMundo); return { orden: r.orden.length, locales: Object.keys(m.locales).length, brazo: m.locales.LeftArm, hips: m.hips, hipsPos: [huesos.Hips.position.x, huesos.Hips.position.y, huesos.Hips.position.z], quatBrazo: huesos.LeftArm.rotationQuaternion ? [huesos.LeftArm.rotationQuaternion.x, huesos.LeftArm.rotationQuaternion.y, huesos.LeftArm.rotationQuaternion.z, huesos.LeftArm.rotationQuaternion.w] : 'sin quat' }; })()
+      };
+    } catch (err) { window.INFO2 = { error: err.message }; }
+  }, 700);
+
+  cargando('');
+  window.LISTO = true;
+
+  e.engine.runRenderLoop(function () {
+    if (!pausado && !P.estado) reloj += e.engine.getDeltaTime() / 1000;
+    aplicar(estado, reloj);
+    (huesoHips.getTransformNode ? huesoHips.getTransformNode() : huesoHips).position.y += offsetSuelo;
+    e.scene.render();
+    if (cuadros > 1) offsetSuelo += -medirMin() + 0.004;
+    cuadros++;
+  });
+  if (P.pausa) { setTimeout(function () { pausado = true; }, 1000); }
+  window.addEventListener('resize', function () { e.engine.resize(); });
+}
+
+iniciar().catch(function (err) {
+  cargando('Error: ' + err.message);
+  console.error(err);
+  window.ERROR = err.message;
+});
+</script>
+</body></html>
