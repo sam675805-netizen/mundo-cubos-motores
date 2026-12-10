@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PlayCanvas 2.7.4 - Mundo Cubos</title>
+<link rel="stylesheet" href="comun.css">
+</head><body>
+<canvas id="lienzo"></canvas>
+<script src="datos-clips.js"></script>
+<script src="comun.js"></script>
+<script type="module">
+import * as pc from 'https://unpkg.com/playcanvas@2.7.4/build/playcanvas.mjs';
+
+const P = params();
+let estado = 'quieto', reloj = 0, pausado = false, cuadros = 0, offsetSuelo = 0;
+const huesos = {}, reajustes = {}, escalas = {};
+let reposoMundo = {}, huesoHips = null, raizPersonaje = null, app = null;
+
+const canvas = document.getElementById('lienzo');
+app = new pc.Application(canvas, { graphicsDeviceOptions: { preserveDrawingBuffer: true, antialias: true } });
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.start();
+
+app.scene.ambientLight = new pc.Color(0.12, 0.15, 0.22);
+const camEnt = new pc.Entity('camara');
+camEnt.addComponent('camera', { clearColor: new pc.Color(0.027, 0.039, 0.063), fov: 41.3, nearClip: 0.1, farClip: 100 });
+camEnt.setPosition(1.25, 1.45, 4.6);
+camEnt.lookAt(0, 0.62, 0);
+app.root.addChild(camEnt);
+
+const luz = new pc.Entity('luz');
+luz.addComponent('light', { type: 'directional', color: new pc.Color(1, 1, 1), intensity: 1.6, castShadows: false });
+luz.setEulerAngles(45, 35, 0);
+app.root.addChild(luz);
+const luz2 = new pc.Entity('luz2');
+luz2.addComponent('light', { type: 'directional', color: new pc.Color(0.6, 0.7, 1), intensity: 0.5 });
+luz2.setEulerAngles(-30, -120, 0);
+app.root.addChild(luz2);
+
+const matSuelo = new pc.StandardMaterial();
+matSuelo.diffuse = new pc.Color(0.1, 0.13, 0.19);
+matSuelo.specular = new pc.Color(0, 0, 0);
+matSuelo.gloss = 0.1;
+matSuelo.update();
+const suelo = new pc.Entity('suelo');
+suelo.addComponent('render', { type: 'plane', material: matSuelo });
+suelo.setLocalScale(14, 1, 14);
+app.root.addChild(suelo);
+
+// rejilla simple con lineas
+const mallaRejilla = new pc.Entity('rejilla');
+const lineas = [];
+for (let i = -6; i <= 6; i++) {
+  lineas.push(i, 0.002, -6, i, 0.002, 6);
+  lineas.push(-6, 0.002, i, 6, 0.002, i);
+}
+mallaRejilla.addComponent('render', { type: 'asset', meshInstances: [] });
+app.root.addChild(mallaRejilla);
+
+cargando('Cargando personaje y clips...');
+const activo = new pc.Asset('avatar', 'container', { url: DEMO.GLB });
+app.assets.add(activo);
+activo.on('error', (e) => { cargando('Error al cargar el personaje'); window.ERROR = String(e); });
+activo.ready((a) => {
+  const ent = a.resource.instantiateRenderEntity();
+  app.root.addChild(ent);
+  raizPersonaje = ent;
+
+  ent.forEach((n) => {
+    if (!n.render && n.name) huesos[n.name] = n;
+  });
+
+  const info = {};
+  Object.keys(huesos).forEach((n) => {
+    const e = huesos[n];
+    const p = e.parent && huesos[e.parent.name] ? e.parent.name : null;
+    const r = e.getLocalRotation();
+    info[n] = { padre: p, quat: [r.x, r.y, r.z, r.w] };
+  });
+  reposoMundo = reposoDesdeHuesos(info);
+  huesoHips = huesos.Hips;
+
+  const caderaReposo = huesoHips.getPosition().y;
+  DEMO.ORDEN.forEach((n) => {
+    reajustes[n] = new Reajuste(CLIPS[n]);
+    escalas[n] = caderaReposo / CLIPS[n].joints[0].p[0][1];
+  });
+
+  const q0 = CLIPS.quieto.joints[0].r[0];
+  const vx = 2 * (q0[0] * q0[2] + q0[3] * q0[1]);
+  const vz = 1 - 2 * (q0[0] * q0[0] + q0[1] * q0[1]);
+  ent.setEulerAngles(0, Math.atan2(vx, vz) * 180 / Math.PI + 180, 0);
+
+  if (P.estado) { estado = P.estado; reloj = P.t; }
+  aplicar(estado, reloj);
+
+  const hud = new HUD(DEMO.ORDEN, (n) => { estado = n; reloj = 0; aplicar(estado, reloj); });
+  hud.motor('PlayCanvas 2.7.4');
+  if (P.estado) hud.poner(P.estado);
+
+  cargando('');
+  window.LISTO = true;
+
+  app.on('update', (dt) => {
+    if (!pausado && !P.estado) reloj += dt;
+    aplicar(estado, reloj);
+    huesoHips.setLocalPosition(0, huesoHips.getLocalPosition().y + offsetSuelo, 0);
+    if (cuadros > 1) {
+      let min = Infinity;
+      for (const n in huesos) {
+        const r = RADIOS[n];
+        if (r === undefined) continue;
+        const y = huesos[n].getPosition().y - r;
+        if (y < min) min = y;
+      }
+      if (isFinite(min)) offsetSuelo += -min + 0.004;
+    }
+    cuadros++;
+  });
+
+  if (P.pausa) setTimeout(() => { pausado = true; }, 1000);
+
+  setTimeout(() => {
+    window.INFO2 = { estado, frame: Math.round(reloj * CLIPS[estado].fps), hips: [huesoHips.getPosition().y], offsetSuelo };
+  }, 800);
+});
+app.assets.load(activo);
+
+function aplicar(nombre, t) {
+  const r = reajustes[nombre];
+  if (!r) return;
+  const m = r.locales(t, reposoMundo);
+  for (const n in m.locales) {
+    const b = huesos[n];
+    if (!b) continue;
+    const q = m.locales[n];
+    b.setLocalRotation(q[0], q[1], q[2], q[3]);
+  }
+  const hy = (m.hips ? m.hips[1] : r.hips0[1]) * escalas[nombre];
+  huesoHips.setLocalPosition(0, hy, 0);
+}
+window.addEventListener('resize', () => app.resizeCanvas());
+</script>
+</body></html>
